@@ -1,8 +1,9 @@
-#include <iostream>
-using namespace std;
+
+#include "Shell.h"
 
 int main() {
-    cout << "Hello World!" << endl;
+    Shell shell;
+    shell.run();
 
     return 0;
 }
