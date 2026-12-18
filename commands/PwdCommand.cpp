@@ -1,13 +1,14 @@
 
+
 #include "PwdCommand.h"
+#include "../ShellError.h"
 
 void PwdCommand::execute(
     Context& context,
     const std::vector<std::string>& arguments
 ) {
     if (!arguments.empty()) {
-        context.getError() << "pwd: too many arguments\n";
-        return;
+        throw ShellError("too many arguments");
     }
 
     context.getOutput()

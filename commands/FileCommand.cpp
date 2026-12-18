@@ -1,5 +1,6 @@
 
 #include "FileCommand.h"
+#include "../ShellError.h"
 
 #include <string>
 #include <vector>
@@ -10,12 +11,12 @@ std::string getPathError(
     FileSystem& fs,
     const std::string& path
 ) {
-    Directory* start = fs.getCurrentDirectory();
-    std::string actualPath = path;
-
     if (path.empty()) {
         return "No such file or directory";
     }
+
+    Directory* start = fs.getCurrentDirectory();
+    std::string actualPath = path;
 
     if (path[0] == '/') {
         start = fs.getRoot();
@@ -78,6 +79,10 @@ std::string getPathError(
         }
     }
 
+    if (path.back() == '/' && !current->isDirectory()) {
+        return "Not a directory";
+    }
+
     return "";
 }
 
@@ -114,28 +119,26 @@ void FileCommand::execute(
     FileSystem& fs = context.getFileSystem();
 
     if (arguments.empty()) {
-        context.getError() << "file: missing operand\n";
-        return;
+        throw ShellError("missing operand");
     }
 
     std::vector<Node*> nodes;
 
-    // Validate all paths before printing anything
+    // Validate all paths before printing anything.
     for (const std::string& path : arguments) {
         Node* node = fs.resolvePath(path);
 
         if (node == nullptr) {
-            context.getError()
-                << "file: cannot open '" << path
-                << "' (" << getPathError(fs, path)
-                << ")\n";
-            return;
+            throw ShellError(
+                "cannot open '" + path +
+                "' (" + getPathError(fs, path) + ")"
+            );
         }
 
         nodes.push_back(node);
     }
 
-    // Print results after successful validation
+    // Print results after successful validation.
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         context.getOutput()
             << arguments[i] << ": "

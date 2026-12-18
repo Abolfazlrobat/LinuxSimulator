@@ -1,5 +1,6 @@
 
 #include "Shell.h"
+#include "ShellError.h"
 
 #include "commands/PwdCommand.h"
 #include "commands/CdCommand.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <string>
 #include <exception>
+#include <functional>
 
 namespace {
 
@@ -25,67 +27,78 @@ bool hasWildcard(const std::string& pattern) {
 
 bool matchPattern(
     const std::string& pattern,
-    const std::string& name,
-    std::size_t p = 0,
-    std::size_t n = 0
+    const std::string& name
 ) {
-    if (p == pattern.size()) {
-        return n == name.size();
-    }
+    std::vector<std::vector<int>> memo(
+        pattern.size() + 1,
+        std::vector<int>(name.size() + 1, -1)
+    );
 
-    if (pattern[p] == '*') {
-        return matchPattern(pattern, name, p + 1, n) ||
-               (n < name.size() &&
-                matchPattern(pattern, name, p, n + 1));
-    }
+    std::function<bool(std::size_t, std::size_t)> match =
+        [&](std::size_t p, std::size_t n) -> bool {
 
-    if (n == name.size()) {
-        return false;
-    }
+        int& cached = memo[p][n];
 
-    if (pattern[p] == '?') {
-        return matchPattern(pattern, name, p + 1, n + 1);
-    }
-
-    if (pattern[p] == '[') {
-        std::size_t end = pattern.find(']', p + 1);
-
-        if (end != std::string::npos) {
-            bool negate = false;
-            std::size_t start = p + 1;
-
-            if (start < end && pattern[start] == '!') {
-                negate = true;
-                ++start;
-            }
-
-            bool found = false;
-
-            for (std::size_t i = start; i < end; ++i) {
-                if (pattern[i] == name[n]) {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (found != negate) {
-                return matchPattern(
-                    pattern,
-                    name,
-                    end + 1,
-                    n + 1
-                );
-            }
-
-            return false;
+        if (cached != -1) {
+            return cached == 1;
         }
-    }
 
-    if (pattern[p] != name[n]) {
-        return false;
-    }
+        bool result = false;
 
-    return matchPattern(pattern, name, p + 1, n + 1);
+        if (p == pattern.size()) {
+            result = (n == name.size());
+
+        } else if (pattern[p] == '*') {
+            result = match(p + 1, n) ||
+                (n < name.size() && match(p, n + 1));
+
+        } else if (n < name.size()) {
+
+            if (pattern[p] == '?') {
+                result = match(p + 1, n + 1);
+
+            } else if (pattern[p] == '[') {
+                std::size_t end =
+                    pattern.find(']', p + 1);
+
+                if (end != std::string::npos) {
+                    bool negate = false;
+                    std::size_t start = p + 1;
+
+                    if (start < end && pattern[start] == '!') {
+                        negate = true;
+                        ++start;
+                    }
+
+                    bool found = false;
+
+                    for (std::size_t i = start; i < end; ++i) {
+                        if (pattern[i] == name[n]) {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (found != negate) {
+                        result = match(end + 1, n + 1);
+                    }
+
+                } else {
+                    result = pattern[p] == name[n] &&
+                        match(p + 1, n + 1);
+                }
+
+            } else {
+                result = pattern[p] == name[n] &&
+                    match(p + 1, n + 1);
+            }
+        }
+
+        cached = result ? 1 : 0;
+        return result;
+    };
+
+    return match(0, 0);
 }
 
 std::vector<std::string> expandWildcard(
@@ -112,7 +125,8 @@ std::vector<std::string> expandWildcard(
         prefix = argument.substr(0, slash + 1);
     }
 
-    Directory* directory = fs.resolveDirectory(directoryPath);
+    Directory* directory =
+        fs.resolveDirectory(directoryPath);
 
     if (directory == nullptr) {
         result.push_back(argument);
@@ -122,8 +136,10 @@ std::vector<std::string> expandWildcard(
     for (const auto& child : directory->getChildren()) {
         const std::string& name = child->getName();
 
-        if (!pattern.empty() && pattern[0] != '.' &&
-            !name.empty() && name[0] == '.') {
+        if (!pattern.empty() &&
+            pattern[0] != '.' &&
+            !name.empty() &&
+            name[0] == '.') {
             continue;
         }
 
@@ -195,13 +211,15 @@ void Shell::run() {
     std::string line;
 
     while (!context.shouldExit()) {
-        out << "ali@linux-sim:" << getPromptPath() << "$ ";
+        out << "ali@linux-sim:"
+            << getPromptPath() << "$ ";
 
         if (!std::getline(in, line)) {
             break;
         }
 
-        if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
+        if (line.find_first_not_of(" \t\r\n") !=
+            std::string::npos) {
             context.addHistoryEntry(line);
         }
 
@@ -231,23 +249,24 @@ void Shell::run() {
                     expanded.begin(),
                     expanded.end()
                 );
+
             } else {
                 arguments.push_back(argument);
             }
         }
 
-        auto it = commands.find(commandName);
-
-        if (it == commands.end()) {
-            err << "bash: " << commandName
-                << ": command not found\n";
-            continue;
-        }
-
         try {
+            auto it = commands.find(commandName);
+
+            if (it == commands.end()) {
+                throw ShellError("command not found");
+            }
+
             it->second->execute(context, arguments);
+
         } catch (const std::exception& e) {
-            err << commandName << ": " << e.what() << '\n';
+            err << commandName << ": "
+                << e.what() << '\n';
         }
     }
 }

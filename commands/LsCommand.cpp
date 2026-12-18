@@ -1,15 +1,20 @@
 
 #include "LsCommand.h"
+#include "../ShellError.h"
 
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
 #include <vector>
 #include <string>
+#include <ostream>
 
 namespace {
 
-std::string getPathError(FileSystem& fs, const std::string& path) {
+std::string getPathError(
+    FileSystem& fs,
+    const std::string& path
+) {
     if (path.empty()) {
         return "No such file or directory";
     }
@@ -27,10 +32,6 @@ std::string getPathError(FileSystem& fs, const std::string& path) {
         }
 
         actualPath = path.substr(2);
-    }
-
-    if (actualPath == "/") {
-        return "";
     }
 
     std::stringstream stream(actualPath);
@@ -53,7 +54,9 @@ std::string getPathError(FileSystem& fs, const std::string& path) {
             return "Not a directory";
         }
 
-        Directory* directory = static_cast<Directory*>(current);
+        Directory* directory =
+            static_cast<Directory*>(current);
+
         current = directory->findChild(part);
 
         if (current == nullptr) {
@@ -61,12 +64,20 @@ std::string getPathError(FileSystem& fs, const std::string& path) {
         }
     }
 
+    // A file cannot be accessed as a directory.
+    if (path.back() == '/' && !current->isDirectory()) {
+        return "Not a directory";
+    }
+
     return "";
 }
 
-void printNode(std::ostream& out, Node* node,
-               const std::string& displayName,
-               bool longFormat) {
+void printNode(
+    std::ostream& out,
+    Node* node,
+    const std::string& displayName,
+    bool longFormat
+) {
     if (longFormat) {
         out << (node->isDirectory() ? "d " : "- ")
             << std::setw(6) << node->getSize()
@@ -84,25 +95,34 @@ void LsCommand::execute(
 ) {
     FileSystem& fs = context.getFileSystem();
     std::ostream& out = context.getOutput();
-    std::ostream& err = context.getError();
 
     bool longFormat = false;
     bool showAll = false;
+    bool optionsEnded = false;
 
     std::vector<std::string> paths;
 
-    // Read options before paths
+    // Parse options. Options can appear before or after paths.
     for (const std::string& arg : arguments) {
-        if (paths.empty() && arg.size() > 1 && arg[0] == '-') {
+        if (!optionsEnded && arg == "--") {
+            optionsEnded = true;
+            continue;
+        }
+
+        if (!optionsEnded &&
+            arg.size() > 1 &&
+            arg[0] == '-') {
+
             for (std::size_t i = 1; i < arg.size(); ++i) {
                 if (arg[i] == 'l') {
                     longFormat = true;
                 } else if (arg[i] == 'a') {
                     showAll = true;
                 } else {
-                    err << "ls: invalid option -- '"
-                        << arg[i] << "'\n";
-                    return;
+                    throw ShellError(
+                        std::string("invalid option -- '") +
+                        arg[i] + "'"
+                    );
                 }
             }
         } else {
@@ -122,14 +142,19 @@ void LsCommand::execute(
     std::vector<Entry> files;
     std::vector<Entry> directories;
 
-    // Validate all paths before printing anything
+    // Validate all paths before printing anything.
     for (const std::string& path : paths) {
         Node* node = fs.resolvePath(path);
 
-        if (node == nullptr) {
-            err << "ls: cannot access '" << path
-                << "': " << getPathError(fs, path) << '\n';
-            return;
+        if (node == nullptr ||
+            (!path.empty() &&
+             path.back() == '/' &&
+             !node->isDirectory())) {
+
+            throw ShellError(
+                "cannot access '" + path +
+                "': " + getPathError(fs, path)
+            );
         }
 
         if (node->isDirectory()) {
@@ -141,13 +166,13 @@ void LsCommand::execute(
 
     bool printedSomething = false;
 
-    // Print files first
+    // Print files first.
     for (const Entry& entry : files) {
         printNode(out, entry.node, entry.path, longFormat);
         printedSomething = true;
     }
 
-    // Then print directories
+    // Then print directories.
     for (const Entry& entry : directories) {
         if (paths.size() > 1) {
             if (printedSomething) {
@@ -184,10 +209,13 @@ void LsCommand::execute(
             items.push_back(child.get());
         }
 
-        std::sort(items.begin(), items.end(),
+        std::sort(
+            items.begin(),
+            items.end(),
             [](Node* a, Node* b) {
                 return a->getName() < b->getName();
-            });
+            }
+        );
 
         for (Node* item : items) {
             printNode(out, item, item->getName(), longFormat);

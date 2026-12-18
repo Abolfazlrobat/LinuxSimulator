@@ -1,5 +1,6 @@
 
 #include "CdCommand.h"
+#include "../ShellError.h"
 
 void CdCommand::execute(
     Context& context,
@@ -8,8 +9,7 @@ void CdCommand::execute(
     FileSystem& fs = context.getFileSystem();
 
     if (arguments.size() > 1) {
-        context.getError() << "cd: too many arguments\n";
-        return;
+        throw ShellError("too many arguments");
     }
 
     if (arguments.empty() || arguments[0] == "~") {
@@ -22,17 +22,15 @@ void CdCommand::execute(
     Node* node = fs.resolvePath(path);
 
     if (node == nullptr) {
-        context.getError()
-            << "cd: " << path
-            << ": No such file or directory\n";
-        return;
+        throw ShellError(
+            path + ": No such file or directory"
+        );
     }
 
     if (!node->isDirectory()) {
-        context.getError()
-            << "cd: " << path
-            << ": Not a directory\n";
-        return;
+        throw ShellError(
+            path + ": Not a directory"
+        );
     }
 
     fs.setCurrentDirectory(static_cast<Directory*>(node));

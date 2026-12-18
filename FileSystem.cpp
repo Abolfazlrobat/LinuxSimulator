@@ -25,7 +25,6 @@ FileSystem::FileSystem() {
         );
     };
 
-    // Root directories
     addDir(root.get(), "bin");
     Directory* etc = addDir(root.get(), "etc");
     Directory* home = addDir(root.get(), "home");
@@ -41,7 +40,6 @@ FileSystem::FileSystem() {
     Directory* var = addDir(root.get(), "var");
     addDir(var, "log");
 
-    // /etc files
     addFile(etc, "fstab", "/dev/sda1 / ext4 defaults 0 1\n");
     addFile(etc, "hosts", "127.0.0.1 localhost\n");
 
@@ -49,7 +47,6 @@ FileSystem::FileSystem() {
             "root:x:0:0\n"
             "ali:x:1000:1000\n");
 
-    // /home users
     Directory* ali = addDir(home, "ali");
     Directory* milad = addDir(home, "milad");
     Directory* reza = addDir(home, "reza");
@@ -59,7 +56,6 @@ FileSystem::FileSystem() {
 
     homeDirectory = ali;
 
-    // /home/ali
     addFile(ali, ".bashrc", "# bashrc\n");
 
     addDir(ali, "Desktop");
@@ -69,7 +65,6 @@ FileSystem::FileSystem() {
 
     Directory* lab = addDir(ali, "lab");
 
-    // Documents files
     addFile(documents, "main.cpp",
             "int main() {\n"
             "    return 0;\n"
@@ -86,7 +81,6 @@ FileSystem::FileSystem() {
             "Sara,22,Shiraz\n"
             "Amir,19,Tabriz\n");
 
-    // Wildcard test files in lab
     addFile(lab, ".hidden");
     addFile(lab, "Zed.txt");
     addFile(lab, "a.txt");
@@ -118,7 +112,17 @@ Directory* FileSystem::getHomeDirectory() const {
 }
 
 void FileSystem::setCurrentDirectory(Directory* directory) {
-    if (directory != nullptr) {
+    if (directory == nullptr) {
+        return;
+    }
+
+    Node* current = directory;
+
+    while (current != nullptr && current != root.get()) {
+        current = current->getParent();
+    }
+
+    if (current == root.get()) {
         currentDirectory = directory;
     }
 }
@@ -146,6 +150,8 @@ Node* FileSystem::resolvePath(const std::string& path) const {
         return homeDirectory;
     }
 
+    bool trailingSlash = path.back() == '/';
+
     std::string actualPath = path;
 
     if (path.rfind("~/", 0) == 0) {
@@ -158,7 +164,15 @@ Node* FileSystem::resolvePath(const std::string& path) const {
     Node* current = start;
 
     while (std::getline(ss, part, '/')) {
-        if (part.empty() || part == ".") {
+        if (part.empty()) {
+            continue;
+        }
+
+        if (!current->isDirectory()) {
+            return nullptr;
+        }
+
+        if (part == ".") {
             continue;
         }
 
@@ -169,16 +183,18 @@ Node* FileSystem::resolvePath(const std::string& path) const {
             continue;
         }
 
-        if (!current->isDirectory()) {
-            return nullptr;
-        }
+        Directory* directory =
+            static_cast<Directory*>(current);
 
-        Directory* directory = static_cast<Directory*>(current);
         current = directory->findChild(part);
 
         if (current == nullptr) {
             return nullptr;
         }
+    }
+
+    if (trailingSlash && !current->isDirectory()) {
+        return nullptr;
     }
 
     return current;

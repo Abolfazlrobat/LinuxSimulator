@@ -1,9 +1,11 @@
 
 #include "BigDashTreeCommand.h"
+#include "../ShellError.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <ostream>
 
 namespace {
 
@@ -55,13 +57,10 @@ void BigDashTreeCommand::execute(
     const std::vector<std::string>& arguments
 ) {
     FileSystem& fs = context.getFileSystem();
-
     std::ostream& out = context.getOutput();
-    std::ostream& err = context.getError();
 
     if (arguments.size() > 1) {
-        err << "tree: too many arguments\n";
-        return;
+        throw ShellError("too many arguments");
     }
 
     std::string path =
@@ -70,15 +69,16 @@ void BigDashTreeCommand::execute(
     Node* node = fs.resolvePath(path);
 
     if (node == nullptr) {
-        err << "tree: '" << path
-            << "': No such file or directory\n";
-        return;
+        throw ShellError(
+            "'" + path +
+            "': No such file or directory"
+        );
     }
 
     if (!node->isDirectory()) {
-        err << "tree: '" << path
-            << "': Not a directory\n";
-        return;
+        throw ShellError(
+            "'" + path + "': Not a directory"
+        );
     }
 
     out << path << '\n';

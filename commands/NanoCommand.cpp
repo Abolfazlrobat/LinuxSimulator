@@ -1,7 +1,7 @@
 
 #include "NanoCommand.h"
-
 #include "File.h"
+#include "../ShellError.h"
 
 #include <memory>
 #include <string>
@@ -80,6 +80,12 @@ std::string getPathError(
         }
     }
 
+    if (!actualPath.empty() &&
+        actualPath.back() == '/' &&
+        !current->isDirectory()) {
+        return "Not a directory";
+    }
+
     return "";
 }
 
@@ -93,16 +99,13 @@ void NanoCommand::execute(
 
     std::istream& in = context.getInput();
     std::ostream& out = context.getOutput();
-    std::ostream& err = context.getError();
 
     if (arguments.empty()) {
-        err << "nano: missing file operand\n";
-        return;
+        throw ShellError("missing file operand");
     }
 
     if (arguments.size() > 1) {
-        err << "nano: too many arguments\n";
-        return;
+        throw ShellError("too many arguments");
     }
 
     const std::string path = arguments[0];
@@ -115,14 +118,25 @@ void NanoCommand::execute(
 
     if (node != nullptr) {
         if (node->isDirectory()) {
-            err << "nano: " << path
-                << ": Is a directory\n";
-            return;
+            throw ShellError(
+                path + ": Is a directory"
+            );
         }
 
         file = static_cast<File*>(node);
 
     } else {
+        // A path ending with '/' cannot be used as a new file.
+        if (!path.empty() && path.back() == '/') {
+            std::string reason = getPathError(fs, path);
+
+            if (reason.empty()) {
+                reason = "Is a directory";
+            }
+
+            throw ShellError(path + ": " + reason);
+        }
+
         std::string cleaned = path;
 
         while (cleaned.size() > 1 &&
@@ -148,19 +162,20 @@ void NanoCommand::execute(
         parent = fs.resolveDirectory(parentPath);
 
         if (parent == nullptr || fileName.empty()) {
-            std::string reason = getPathError(fs, parentPath);
+            std::string reason =
+                getPathError(fs, parentPath);
 
             if (reason.empty()) {
                 reason = "No such file or directory";
             }
 
-            err << "nano: " << path
-                << ": " << reason << '\n';
-            return;
+            throw ShellError(
+                path + ": " + reason
+            );
         }
     }
 
-    // Existing content is preserved
+    // Preserve existing content.
     std::string newContent;
 
     if (file != nullptr) {
@@ -184,7 +199,7 @@ void NanoCommand::execute(
         newContent += '\n';
     }
 
-    // EOF behaves like :q
+    // EOF exits without saving.
     if (!save) {
         return;
     }
@@ -198,9 +213,9 @@ void NanoCommand::execute(
         );
 
         if (!parent->addChild(std::move(newFile))) {
-            err << "nano: " << path
-                << ": cannot create file\n";
-            return;
+            throw ShellError(
+                path + ": cannot create file"
+            );
         }
     }
 

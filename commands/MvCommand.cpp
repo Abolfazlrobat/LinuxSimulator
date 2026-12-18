@@ -1,9 +1,13 @@
 
 #include "MvCommand.h"
+#include "../ShellError.h"
 
 #include <memory>
 #include <string>
 #include <vector>
+#include <ostream>
+#include <istream>
+#include <utility>
 
 namespace {
 
@@ -12,6 +16,30 @@ enum class OverwriteMode {
     Force,
     NoOverwrite
 };
+
+bool hasTrailingSlash(const std::string& path) {
+    return !path.empty() && path.back() == '/';
+}
+
+std::string cleanPath(std::string path) {
+    while (path.size() > 1 && path.back() == '/') {
+        path.pop_back();
+    }
+
+    return path;
+}
+
+std::string getLastPart(const std::string& path) {
+    std::string cleaned = cleanPath(path);
+
+    std::size_t slash = cleaned.find_last_of('/');
+
+    if (slash == std::string::npos) {
+        return cleaned;
+    }
+
+    return cleaned.substr(slash + 1);
+}
 
 std::string getPathError(
     FileSystem& fs,
@@ -26,7 +54,8 @@ std::string getPathError(
 
     if (path[0] == '/') {
         start = fs.getRoot();
-    } else if (path == "~" || path.rfind("~/", 0) == 0) {
+    }
+    else if (path == "~" || path.rfind("~/", 0) == 0) {
         start = fs.getHomeDirectory();
 
         if (path == "~") {
@@ -85,35 +114,21 @@ std::string getPathError(
         }
     }
 
+    if (hasTrailingSlash(path) && !current->isDirectory()) {
+        return "Not a directory";
+    }
+
     return "";
 }
 
-std::string cleanPath(std::string path) {
-    while (path.size() > 1 && path.back() == '/') {
-        path.pop_back();
-    }
-
-    return path;
-}
-
-std::string getLastPart(const std::string& path) {
+bool isSpecialSource(const std::string& path) {
     std::string cleaned = cleanPath(path);
 
-    std::size_t slash = cleaned.find_last_of('/');
-
-    if (slash == std::string::npos) {
-        return cleaned;
-    }
-
-    return cleaned.substr(slash + 1);
-}
-
-bool isSpecialSource(const std::string& path) {
-    if (path == "/") {
+    if (cleaned == "/") {
         return true;
     }
 
-    std::string last = getLastPart(path);
+    std::string last = getLastPart(cleaned);
 
     return last == "." || last == "..";
 }
@@ -127,7 +142,6 @@ void MvCommand::execute(
     FileSystem& fs = context.getFileSystem();
 
     std::ostream& out = context.getOutput();
-    std::ostream& err = context.getError();
     std::istream& in = context.getInput();
 
     OverwriteMode mode = OverwriteMode::Force;
@@ -136,8 +150,12 @@ void MvCommand::execute(
     std::vector<std::string> paths;
     bool readingOptions = true;
 
-    // Read options
     for (const std::string& arg : arguments) {
+        if (readingOptions && arg == "--") {
+            readingOptions = false;
+            continue;
+        }
+
         if (readingOptions &&
             arg.size() > 1 && arg[0] == '-') {
 
@@ -160,32 +178,45 @@ void MvCommand::execute(
                     break;
 
                 default:
-                    err << "mv: invalid option -- '"
-                        << arg[i] << "'\n";
-                    return;
+                    throw ShellError(
+                        std::string("invalid option -- '") +
+                        arg[i] + "'"
+                    );
                 }
             }
-        } else {
+        }
+        else {
             readingOptions = false;
             paths.push_back(arg);
         }
     }
 
     if (paths.empty()) {
-        err << "mv: missing file operand\n";
-        return;
+        throw ShellError("missing file operand");
     }
 
     if (paths.size() == 1) {
-        err << "mv: missing destination file operand after '"
-            << paths[0] << "'\n";
-        return;
+        throw ShellError(
+            "missing destination file operand after '" +
+            paths[0] + "'"
+        );
     }
 
     const std::string destination = paths.back();
     paths.pop_back();
 
     Node* destinationNode = fs.resolvePath(destination);
+
+    if (hasTrailingSlash(destination) &&
+        (destinationNode == nullptr ||
+         !destinationNode->isDirectory())) {
+
+        throw ShellError(
+            "cannot move '" + paths[0] +
+            "' to '" + destination +
+            "': " + getPathError(fs, destination)
+        );
+    }
 
     Directory* destinationParent = nullptr;
     std::string destinationName;
@@ -195,8 +226,8 @@ void MvCommand::execute(
 
         destinationParent =
             static_cast<Directory*>(destinationNode);
-
-    } else {
+    }
+    else {
         std::string cleaned = cleanPath(destination);
         destinationName = getLastPart(cleaned);
 
@@ -206,16 +237,20 @@ void MvCommand::execute(
 
         if (slash == std::string::npos) {
             parentPath = ".";
-        } else if (slash == 0) {
+        }
+        else if (slash == 0) {
             parentPath = "/";
-        } else {
+        }
+        else {
             parentPath = cleaned.substr(0, slash);
         }
 
         destinationParent = fs.resolveDirectory(parentPath);
 
         if (destinationParent == nullptr ||
-            destinationName.empty()) {
+            destinationName.empty() ||
+            destinationName == "." ||
+            destinationName == "..") {
 
             std::string reason =
                 getPathError(fs, parentPath);
@@ -226,63 +261,73 @@ void MvCommand::execute(
                 if (parentNode != nullptr &&
                     !parentNode->isDirectory()) {
                     reason = "Not a directory";
-                } else {
+                }
+                else {
                     reason = "No such file or directory";
                 }
             }
 
-            err << "mv: cannot move '" << paths[0]
-                << "' to '" << destination
-                << "': " << reason << '\n';
-            return;
+            throw ShellError(
+                "cannot move '" + paths[0] +
+                "' to '" + destination +
+                "': " + reason
+            );
         }
     }
 
-    // Multiple sources require an existing directory
     if (paths.size() > 1 &&
         (destinationNode == nullptr ||
          !destinationNode->isDirectory())) {
 
-        err << "mv: target '" << destination
-            << "' is not a directory\n";
-        return;
+        throw ShellError(
+            "target '" + destination +
+            "' is not a directory"
+        );
     }
 
-    // Move sources in their original order
     for (const std::string& sourcePath : paths) {
         Node* source = fs.resolvePath(sourcePath);
 
         if (source == nullptr) {
-            err << "mv: cannot stat '" << sourcePath
-                << "': " << getPathError(fs, sourcePath)
-                << '\n';
-            return;
+            throw ShellError(
+                "cannot stat '" + sourcePath +
+                "': " + getPathError(fs, sourcePath)
+            );
+        }
+
+        if (hasTrailingSlash(sourcePath) &&
+            !source->isDirectory()) {
+
+            throw ShellError(
+                "cannot stat '" + sourcePath +
+                "': Not a directory"
+            );
         }
 
         if (isSpecialSource(sourcePath) ||
             source->getParent() == nullptr) {
 
-            err << "mv: cannot move '" << sourcePath
-                << "' to '" << destination
-                << "': Device or resource busy\n";
-            return;
+            throw ShellError(
+                "cannot move '" + sourcePath +
+                "' to '" + destination +
+                "': Device or resource busy"
+            );
         }
 
         Directory* sourceParent = source->getParent();
-
         Directory* targetParent = destinationParent;
+
         std::string targetName;
 
         if (destinationNode != nullptr &&
             destinationNode->isDirectory()) {
 
             targetName = source->getName();
-
-        } else {
+        }
+        else {
             targetName = destinationName;
         }
 
-        // Build the actual destination path for this source
         std::string targetPath;
 
         if (destinationNode != nullptr &&
@@ -295,29 +340,30 @@ void MvCommand::execute(
             }
 
             targetPath += targetName;
-
-        } else {
+        }
+        else {
             targetPath = destination;
         }
 
         Node* existing = targetParent->findChild(targetName);
 
         if (existing == source) {
-            err << "mv: '" << sourcePath << "' and '"
-                << targetPath << "' are the same file\n";
-            return;
+            throw ShellError(
+                "'" + sourcePath + "' and '" +
+                targetPath + "' are the same file"
+            );
         }
 
-        // A directory cannot be moved inside itself
         if (source->isDirectory()) {
             Directory* current = targetParent;
 
             while (current != nullptr) {
                 if (current == source) {
-                    err << "mv: cannot move '" << sourcePath
-                        << "' to a subdirectory of itself, '"
-                        << targetPath << "'\n";
-                    return;
+                    throw ShellError(
+                        "cannot move '" + sourcePath +
+                        "' to a subdirectory of itself, '" +
+                        targetPath + "'"
+                    );
                 }
 
                 current = current->getParent();
@@ -328,28 +374,31 @@ void MvCommand::execute(
             if (source->isDirectory() &&
                 !existing->isDirectory()) {
 
-                err << "mv: cannot overwrite non-directory '"
-                    << targetPath << "' with directory '"
-                    << sourcePath << "'\n";
-                return;
+                throw ShellError(
+                    "cannot overwrite non-directory '" +
+                    targetPath + "' with directory '" +
+                    sourcePath + "'"
+                );
             }
 
             if (!source->isDirectory() &&
                 existing->isDirectory()) {
 
-                err << "mv: cannot overwrite directory '"
-                    << targetPath
-                    << "' with non-directory\n";
-                return;
+                throw ShellError(
+                    "cannot overwrite directory '" +
+                    targetPath +
+                    "' with non-directory"
+                );
             }
 
             if (source->isDirectory() &&
                 existing->isDirectory()) {
 
-                err << "mv: cannot move '" << sourcePath
-                    << "' to '" << targetPath
-                    << "': Directory not empty\n";
-                return;
+                throw ShellError(
+                    "cannot move '" + sourcePath +
+                    "' to '" + targetPath +
+                    "': Directory not empty"
+                );
             }
 
             if (mode == OverwriteMode::NoOverwrite) {
@@ -367,8 +416,6 @@ void MvCommand::execute(
                     continue;
                 }
             }
-
-            targetParent->removeChild(targetName);
         }
 
         std::string oldName = source->getName();
@@ -377,17 +424,35 @@ void MvCommand::execute(
             sourceParent->removeChild(oldName);
 
         if (!moving) {
-            err << "mv: cannot move '" << sourcePath
-                << "' to '" << targetPath << "'\n";
-            return;
+            throw ShellError(
+                "cannot move '" + sourcePath +
+                "' to '" + targetPath + "'"
+            );
+        }
+
+        std::unique_ptr<Node> replaced;
+
+        if (existing != nullptr) {
+            replaced = targetParent->removeChild(targetName);
+
+            if (!replaced) {
+                moving->setName(oldName);
+                sourceParent->addChild(std::move(moving));
+
+                throw ShellError(
+                    "cannot move '" + sourcePath +
+                    "' to '" + targetPath + "'"
+                );
+            }
         }
 
         moving->setName(targetName);
 
         if (!targetParent->addChild(std::move(moving))) {
-            err << "mv: cannot move '" << sourcePath
-                << "' to '" << targetPath << "'\n";
-            return;
+            throw ShellError(
+                "cannot move '" + sourcePath +
+                "' to '" + targetPath + "'"
+            );
         }
 
         if (verbose) {

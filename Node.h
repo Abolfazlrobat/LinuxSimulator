@@ -8,7 +8,7 @@
 class Directory;
 
 class Node {
-protected:
+private:
     std::string name;
     Directory* parent;
 

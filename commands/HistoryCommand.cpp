@@ -1,5 +1,6 @@
 
 #include "HistoryCommand.h"
+#include "../ShellError.h"
 
 #include <ostream>
 #include <vector>
@@ -10,11 +11,9 @@ void HistoryCommand::execute(
     const std::vector<std::string>& arguments
 ) {
     std::ostream& out = context.getOutput();
-    std::ostream& err = context.getError();
 
     if (!arguments.empty()) {
-        err << "history: too many arguments\n";
-        return;
+        throw ShellError("too many arguments");
     }
 
     const std::vector<std::string>& history =
