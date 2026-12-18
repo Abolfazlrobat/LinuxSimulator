@@ -255,13 +255,15 @@ void Shell::run() {
             }
         }
 
+        auto it = commands.find(commandName);
+
+        if (it == commands.end()) {
+            err << "bash: " << commandName
+                << ": command not found\n";
+            continue;
+        }
+
         try {
-            auto it = commands.find(commandName);
-
-            if (it == commands.end()) {
-                throw ShellError("command not found");
-            }
-
             it->second->execute(context, arguments);
 
         } catch (const std::exception& e) {

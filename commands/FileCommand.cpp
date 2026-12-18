@@ -20,7 +20,8 @@ std::string getPathError(
 
     if (path[0] == '/') {
         start = fs.getRoot();
-    } else if (path == "~" || path.rfind("~/", 0) == 0) {
+    }
+    else if (path == "~" || path.rfind("~/", 0) == 0) {
         start = fs.getHomeDirectory();
 
         if (path == "~") {
@@ -43,6 +44,12 @@ std::string getPathError(
             break;
         }
 
+        // اگر بخش قبلی مسیر فایل باشد،
+        // ادامه دادن مسیر مجاز نیست.
+        if (!current->isDirectory()) {
+            return "Not a directory";
+        }
+
         std::size_t end = actualPath.find('/', position);
 
         if (end == std::string::npos) {
@@ -62,11 +69,8 @@ std::string getPathError(
             if (current->getParent() != nullptr) {
                 current = current->getParent();
             }
-            continue;
-        }
 
-        if (!current->isDirectory()) {
-            return "Not a directory";
+            continue;
         }
 
         Directory* directory =
@@ -124,7 +128,7 @@ void FileCommand::execute(
 
     std::vector<Node*> nodes;
 
-    // Validate all paths before printing anything.
+    // ابتدا تمام مسیرها را بررسی می‌کنیم.
     for (const std::string& path : arguments) {
         Node* node = fs.resolvePath(path);
 
@@ -138,7 +142,7 @@ void FileCommand::execute(
         nodes.push_back(node);
     }
 
-    // Print results after successful validation.
+    // فقط وقتی همه مسیرها معتبر باشند خروجی چاپ می‌شود.
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         context.getOutput()
             << arguments[i] << ": "

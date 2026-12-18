@@ -21,7 +21,8 @@ std::string getPathError(
 
     if (path[0] == '/') {
         start = fs.getRoot();
-    } else if (path == "~" || path.rfind("~/", 0) == 0) {
+    }
+    else if (path == "~" || path.rfind("~/", 0) == 0) {
         start = fs.getHomeDirectory();
 
         if (path == "~") {
@@ -44,6 +45,11 @@ std::string getPathError(
             break;
         }
 
+        // بخش قبلی مسیر باید پوشه باشد.
+        if (!current->isDirectory()) {
+            return "Not a directory";
+        }
+
         std::size_t end = actualPath.find('/', position);
 
         if (end == std::string::npos) {
@@ -63,11 +69,8 @@ std::string getPathError(
             if (current->getParent() != nullptr) {
                 current = current->getParent();
             }
-            continue;
-        }
 
-        if (!current->isDirectory()) {
-            return "Not a directory";
+            continue;
         }
 
         Directory* directory =
@@ -80,9 +83,8 @@ std::string getPathError(
         }
     }
 
-    if (!actualPath.empty() &&
-        actualPath.back() == '/' &&
-        !current->isDirectory()) {
+    // مسیر نهایی برای استفاده به‌عنوان پوشه باید Directory باشد.
+    if (!current->isDirectory()) {
         return "Not a directory";
     }
 
@@ -96,7 +98,6 @@ void NanoCommand::execute(
     const std::vector<std::string>& arguments
 ) {
     FileSystem& fs = context.getFileSystem();
-
     std::istream& in = context.getInput();
     std::ostream& out = context.getOutput();
 
@@ -118,15 +119,12 @@ void NanoCommand::execute(
 
     if (node != nullptr) {
         if (node->isDirectory()) {
-            throw ShellError(
-                path + ": Is a directory"
-            );
+            throw ShellError(path + ": Is a directory");
         }
 
         file = static_cast<File*>(node);
 
     } else {
-        // A path ending with '/' cannot be used as a new file.
         if (!path.empty() && path.back() == '/') {
             std::string reason = getPathError(fs, path);
 
@@ -169,13 +167,11 @@ void NanoCommand::execute(
                 reason = "No such file or directory";
             }
 
-            throw ShellError(
-                path + ": " + reason
-            );
+            throw ShellError(path + ": " + reason);
         }
     }
 
-    // Preserve existing content.
+    // حفظ محتوای قبلی فایل
     std::string newContent;
 
     if (file != nullptr) {
@@ -199,7 +195,7 @@ void NanoCommand::execute(
         newContent += '\n';
     }
 
-    // EOF exits without saving.
+    // در صورت EOF ذخیره انجام نمی‌شود.
     if (!save) {
         return;
     }
@@ -213,9 +209,7 @@ void NanoCommand::execute(
         );
 
         if (!parent->addChild(std::move(newFile))) {
-            throw ShellError(
-                path + ": cannot create file"
-            );
+            throw ShellError(path + ": cannot create file");
         }
     }
 

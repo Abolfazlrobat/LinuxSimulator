@@ -24,7 +24,8 @@ std::string getPathError(
 
     if (path[0] == '/') {
         start = fs.getRoot();
-    } else if (path == "~" || path.rfind("~/", 0) == 0) {
+    }
+    else if (path == "~" || path.rfind("~/", 0) == 0) {
         start = fs.getHomeDirectory();
 
         if (path == "~") {
@@ -39,6 +40,12 @@ std::string getPathError(
     Node* current = start;
 
     while (std::getline(stream, part, '/')) {
+
+        // قبل از پردازش هر بخش، بخش قبلی باید پوشه باشد.
+        if (!current->isDirectory()) {
+            return "Not a directory";
+        }
+
         if (part.empty() || part == ".") {
             continue;
         }
@@ -47,11 +54,8 @@ std::string getPathError(
             if (current->getParent() != nullptr) {
                 current = current->getParent();
             }
-            continue;
-        }
 
-        if (!current->isDirectory()) {
-            return "Not a directory";
+            continue;
         }
 
         Directory* directory =
@@ -64,7 +68,6 @@ std::string getPathError(
         }
     }
 
-    // A file cannot be accessed as a directory.
     if (path.back() == '/' && !current->isDirectory()) {
         return "Not a directory";
     }
@@ -82,7 +85,8 @@ void printNode(
         out << (node->isDirectory() ? "d " : "- ")
             << std::setw(6) << node->getSize()
             << " " << displayName << '\n';
-    } else {
+    }
+    else {
         out << displayName << '\n';
     }
 }
@@ -102,8 +106,9 @@ void LsCommand::execute(
 
     std::vector<std::string> paths;
 
-    // Parse options. Options can appear before or after paths.
+    // پردازش گزینه‌ها
     for (const std::string& arg : arguments) {
+
         if (!optionsEnded && arg == "--") {
             optionsEnded = true;
             continue;
@@ -114,18 +119,22 @@ void LsCommand::execute(
             arg[0] == '-') {
 
             for (std::size_t i = 1; i < arg.size(); ++i) {
+
                 if (arg[i] == 'l') {
                     longFormat = true;
-                } else if (arg[i] == 'a') {
+                }
+                else if (arg[i] == 'a') {
                     showAll = true;
-                } else {
+                }
+                else {
                     throw ShellError(
                         std::string("invalid option -- '") +
                         arg[i] + "'"
                     );
                 }
             }
-        } else {
+        }
+        else {
             paths.push_back(arg);
         }
     }
@@ -142,8 +151,9 @@ void LsCommand::execute(
     std::vector<Entry> files;
     std::vector<Entry> directories;
 
-    // Validate all paths before printing anything.
+    // ابتدا تمام مسیرها را اعتبارسنجی می‌کنیم.
     for (const std::string& path : paths) {
+
         Node* node = fs.resolvePath(path);
 
         if (node == nullptr ||
@@ -159,22 +169,25 @@ void LsCommand::execute(
 
         if (node->isDirectory()) {
             directories.push_back({path, node});
-        } else {
+        }
+        else {
             files.push_back({path, node});
         }
     }
 
     bool printedSomething = false;
 
-    // Print files first.
+    // ابتدا فایل‌ها چاپ می‌شوند.
     for (const Entry& entry : files) {
         printNode(out, entry.node, entry.path, longFormat);
         printedSomething = true;
     }
 
-    // Then print directories.
+    // سپس پوشه‌ها چاپ می‌شوند.
     for (const Entry& entry : directories) {
+
         if (paths.size() > 1) {
+
             if (printedSomething) {
                 out << '\n';
             }
@@ -186,7 +199,13 @@ void LsCommand::execute(
             static_cast<Directory*>(entry.node);
 
         if (showAll) {
-            printNode(out, directory, ".", longFormat);
+
+            printNode(
+                out,
+                directory,
+                ".",
+                longFormat
+            );
 
             Node* parent = directory->getParent();
 
@@ -194,12 +213,18 @@ void LsCommand::execute(
                 parent = directory;
             }
 
-            printNode(out, parent, "..", longFormat);
+            printNode(
+                out,
+                parent,
+                "..",
+                longFormat
+            );
         }
 
         std::vector<Node*> items;
 
         for (const auto& child : directory->getChildren()) {
+
             if (!showAll &&
                 !child->getName().empty() &&
                 child->getName()[0] == '.') {
@@ -218,7 +243,12 @@ void LsCommand::execute(
         );
 
         for (Node* item : items) {
-            printNode(out, item, item->getName(), longFormat);
+            printNode(
+                out,
+                item,
+                item->getName(),
+                longFormat
+            );
         }
 
         printedSomething = true;
