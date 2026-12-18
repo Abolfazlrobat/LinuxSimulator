@@ -177,3 +177,14 @@ Therefore, a two-person A/B task division does not apply.
 This repository implements the first phase of the assignment.
 
 Features assigned to later phases, such as `mkdir`, `rm`, `cp`, `rmdir`, redirection, pipes, links, permissions, and executing real programs, are not included in this phase.
+
+
+## Running in Visual Studio
+
+1. Open the project folder in Visual Studio.
+2. Make sure all source files are included in the project.
+3. Set the language standard to C++17.
+4. Build the project.
+5. Run the application.
+
+The project can also be compiled using GCC with the commands provided above.
